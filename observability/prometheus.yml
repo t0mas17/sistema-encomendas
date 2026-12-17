@@ -1,0 +1,14 @@
+﻿global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: order-api
+    static_configs: [{ targets: ["order-api:8000"] }]
+  - job_name: order-state-service
+    static_configs: [{ targets: ["order-state-service:8000"] }]
+  - job_name: payment-service
+    static_configs: [{ targets: ["payment-service:8000"] }]
+  - job_name: inventory-service
+    static_configs: [{ targets: ["inventory-service:8000"] }]
+  - job_name: rabbitmq
+    static_configs: [{ targets: ["rabbitmq:15692"] }]

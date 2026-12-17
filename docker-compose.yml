@@ -1,0 +1,107 @@
+﻿name: encomendas
+
+x-python-service: &py
+  restart: unless-stopped
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - ./observability/rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  order-state-service:
+    <<: *py
+    build: { context: ., args: { SERVICE: order-state-service } }
+    environment:
+      SERVICE_NAME: order-state-service
+    volumes:
+      - state-data:/data
+
+  payment-service:
+    <<: *py
+    build: { context: ., args: { SERVICE: payment-service } }
+    environment:
+      SERVICE_NAME: payment-service
+      REJECT_RATE: "0.15"
+      MAX_AMOUNT: "1000"
+
+  inventory-service:
+    <<: *py
+    build: { context: ., args: { SERVICE: inventory-service } }
+    environment:
+      SERVICE_NAME: inventory-service
+
+  order-api:
+    <<: *py
+    build: { context: ., args: { SERVICE: order-api } }
+    environment:
+      SERVICE_NAME: order-api
+    ports:
+      - "8000:8000"
+    volumes:
+      - order-data:/data
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      order-state-service:
+        condition: service_started
+      payment-service:
+        condition: service_started
+      inventory-service:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  loki:
+    image: grafana/loki:3.0.0
+    command: -config.file=/etc/loki/loki-config.yml
+    ports:
+      - "3100:3100"
+    volumes:
+      - ./observability/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+
+  promtail:
+    image: grafana/promtail:3.0.0
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./observability/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on:
+      - loki
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - loki
+
+volumes:
+  order-data:
+  state-data:
+  loki-data:
+  grafana-data:
